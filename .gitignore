@@ -123,5 +123,12 @@ dmypy.json
 **/.idea
 
 **/celeba/**
+
+!**/celeba
 !**/celeba/.gitkeep
+
 !**/celeba/celeba_parsed_annotations.csv
+!**/celeba/Eval/
+!**/celeba/Eval/**
+!**/celeba/Anno/
+!**/celeba/Anno/**

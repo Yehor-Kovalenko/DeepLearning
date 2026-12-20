@@ -24,8 +24,8 @@ def extract_celeba_attributes(input_file="./celeba/Anno/list_attr_celeba.txt", o
 
             results.append({
                 "image": filename,
-                "male": male_value, # if male then male_value == 1, if female male_value = -1
-                "smiling": smiling_value
+                "male": 0 if male_value == -1 else 1, # if male then male_value == 1, if female = 0
+                "smiling": 0 if smiling_value == -1 else 1
             })
 
     with open(output_file, "w", newline="", encoding="utf-8") as file:
@@ -44,3 +44,4 @@ def extract_celeba_attributes(input_file="./celeba/Anno/list_attr_celeba.txt", o
 data = extract_celeba_attributes()
 for item in data[:5]:
     print(item)
+
