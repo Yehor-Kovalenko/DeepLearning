@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Add your description here"
 requires-python = ">=3.11, <=3.14"
 dependencies = [
+    "matplotlib>=3.11.2",
     "pandas>=3.1.2",
     "torch>=2.16.0",
     "torchmetrics>=1.0.3",
