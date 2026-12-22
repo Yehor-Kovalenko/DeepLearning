@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import torch
 
@@ -8,7 +10,7 @@ import pandas as pd
 
 class CelebADataset(Dataset):
     def __init__(self,
-                 img_dir="./celeba/img/img_celeba",
+                 img_dir="./celeba/img/img_align_celeba_png",
                  csv_annotation="./celeba/celeba_parsed_annotations.csv",
                  filenames=None, # if is not null should bne a list. Dataset would be created only with specified files
                  transform=None
@@ -159,6 +161,18 @@ def plot_celeba_distributions(df, combo_counts, dataset_name):
     plt.show()
 
 ############################################################################################################
+partition_path=Path("./celeba/Eval/list_eval_partition.txt")
+updated_lines = []
+with partition_path.open("r", encoding="utf-8") as f:
+    for line in f:
+        parts = line.split()
+        if not parts:
+            continue
+        image_name, split_id = parts[0], parts[1]
+        png_name = str(Path(image_name).with_suffix(".png"))
+        updated_lines.append(f"{png_name} {split_id}\n")
+
+partition_path.write_text("".join(updated_lines), encoding="utf-8")
 print("Splitting original CelebA into parts")
 train, val, test = celeba_dataset_split()
 train_ds = CelebADataset(filenames=train)
