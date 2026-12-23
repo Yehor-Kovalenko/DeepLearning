@@ -60,6 +60,8 @@ optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
 best_metrics = None
 best_train_metrics = None
+best_train_model = None#(best train model)
+best_model = None #(best test model)
 
 train_exact_accs = []
 train_male_accs = []
@@ -135,6 +137,7 @@ for e in range(EPOCHS):
         best_train_y_pred = epoch_train_y_pred
         best_train_y_true = epoch_train_y_true
 
+        best_train_model = model
         best_train_metrics = {
             "epoch": e + 1,
             "train_exact_accuracy": train_exact_acc,
@@ -198,7 +201,7 @@ for e in range(EPOCHS):
     #         and test_loss < best_metrics["test_loss"]
     # )
     # ):
-    #     best_model_state = copy.deepcopy(model.state_dict())
+    #     best_model = model
     #
     #     best_test_y_pred = epoch_test_y_pred
     #     best_test_y_true = epoch_test_y_true
@@ -244,4 +247,10 @@ plot_metrics(
     title="Loss Across Epochs",
     ylabel="BCE Loss",
     save_path="plotting/loss.png"
+)
+
+# saving
+torch.save(
+    best_train_model, #TODO reconsider change later to test model
+    "models/train_model.pth"
 )
