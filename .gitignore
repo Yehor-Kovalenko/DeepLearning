@@ -132,3 +132,6 @@ dmypy.json
 !**/celeba/Eval/**
 !**/celeba/Anno/
 !**/celeba/Anno/**
+
+**/models/train_model.pth
+**/models/val_model.pth

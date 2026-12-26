@@ -59,3 +59,21 @@ def train_one_epoch(model, optimizer, loss_fn, loader):
         "smiling": (correct[1] / total).item(),
         "loss": total_loss / len(loader),
     }
+
+## umap
+def extract_representations_for_layer(model, loader, layer="feature_extraction"):
+    model.eval()
+    features, labels = [], []
+
+    with torch.no_grad():
+        for data in loader:
+            X = data["img"].to(DEVICE)
+
+            f = torch.flatten(model.feature_extractor(X), 1)
+            if layer == "classification":
+                f = model.classifier[:-1](f) # except for the last layer(where we get the final classes)
+
+            features.append(f.cpu())
+            labels.append(data["attributes"])
+
+    return torch.cat(features).numpy(), torch.cat(labels).numpy()

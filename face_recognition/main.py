@@ -1,4 +1,5 @@
 import copy
+import random
 
 import torch
 from torch import nn
@@ -7,18 +8,16 @@ from torch.utils.data import DataLoader
 from face_recognition.dataset import CelebADataset, celeba_dataset_split
 from face_recognition.experiments import evaluate, train_one_epoch
 from face_recognition.model import CustomCNN, DEVICE
-from face_recognition.plotting import plot_metrics
+from face_recognition.plotting.plotting import plot_metrics, plot_umap
+#######
+EPOCHS = 200
+#######
 
-EPOCHS = 1
-EXPERIMENTS_CUSTOM = {
-    "baseline":   {},
-}
-
+random.seed(42)
 train, val, test = celeba_dataset_split()
-train= train[:1000]
-val = val[:1000]
-test= test[:1000]
-
+train = random.sample(train, 100)
+val = random.sample(val, 100)
+test = random.sample(test, 100)
 
 train_dataset = CelebADataset(filenames=train)
 val_dataset = CelebADataset(filenames=val)
@@ -106,6 +105,11 @@ plot_metrics(
     ylabel="BCE Loss",
     save_path="plotting/loss.png"
 )
+
+# plotting umap visualisations for feature extraction part
+plot_umap(best_val_model, test_loader, layer="feature_extraction", save_path="plotting/umap_conv.png")
+# plotting umap visualisations for classification part
+plot_umap(best_val_model, test_loader, layer="classification", save_path="plotting/umap_classifier.png")
 
 # saving
 torch.save(
