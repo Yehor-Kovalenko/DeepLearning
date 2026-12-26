@@ -1,122 +1,165 @@
 import copy
 import random
+import time
 
+import pandas as pd
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
 from face_recognition.dataset import CelebADataset, celeba_dataset_split
-from face_recognition.experiments import evaluate, train_one_epoch
-from face_recognition.model import CustomCNN, DEVICE
-from face_recognition.plotting.plotting import plot_metrics, plot_umap
-#######
-EPOCHS = 200
-#######
+from face_recognition.experiments import evaluate, train_one_epoch, build_model_from_config_params
+from face_recognition.model import DEVICE
+from face_recognition.plotting import plot_metrics, plot_umap
 
+print(f"Using device: {DEVICE}")
+####### hyperparams and tuning
 random.seed(42)
-train, val, test = celeba_dataset_split()
-train = random.sample(train, 100)
-val = random.sample(val, 100)
-test = random.sample(test, 100)
-
-train_dataset = CelebADataset(filenames=train)
-val_dataset = CelebADataset(filenames=val)
-test_dataset = CelebADataset(filenames=test)
-#
-train_loader = DataLoader(train_dataset, batch_size=64, shuffle=True)
-val_loader = DataLoader(val_dataset, batch_size=64, shuffle=True)
-test_loader = DataLoader(test_dataset, batch_size=64, shuffle=True)
-
-model = CustomCNN(
-    input_size=3*178*218,
-    feature_layers=nn.Sequential(
-        nn.Conv2d(3, 32, kernel_size=3, padding=1),
-        nn.BatchNorm2d(32),
-        nn.ReLU(),
-        nn.MaxPool2d(kernel_size=2, stride=2),
-
-        nn.AdaptiveAvgPool2d((4, 4))
-    ),
-    classifier=nn.Sequential(
-        nn.Linear(4*4*32, 64),
-        nn.ReLU(),
-        nn.Linear(64, 16),
-        nn.ReLU(),
-        nn.Linear(16, 2)
-    )).to(DEVICE)
+EPOCHS = 50
+EXPERIMENTAL_EPOCHS = 10
+EPOCHS_WITHOUT_IMPROVEMENT = 5
 loss_fn = nn.BCEWithLogitsLoss()
 learning_rate=1e-3
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+EXPERIMENTAL_VALIDATION=True # if true, goes over different architectures, if false goes over the best architecture
+FULL_TRAINING = True
+
+EXPERIMENTS = {
+    "baseline": {"channels": [32]},
+    "two_conv": {"channels": [32, 64]},
+    "three_conv": {"channels": [32, 64, 128]},
+}
+#######
+# DATA read-in
+train, val, test = celeba_dataset_split()
+#
 
 #
-val_history = []
-train_history = []
+def run_experiment(name, epochs, train_loader, val_loader, model_config):
+    print(f"##############################################################")
+    model = build_model_from_config_params(**model_config)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+
+    val_history = []
+    train_history = []
+    best, best_state = None, None
+    start_time = time.perf_counter()
+
+    for e in range(epochs):
+        train = train_one_epoch(model, optimizer=optimizer, loss_fn=loss_fn, loader=train_loader)
+        val = evaluate(model, loss_fn=loss_fn, loader=val_loader)
+        print(f"{name}: epoch {e} | {val}")
+        train_history.append(train)
+        val_history.append(val)
+
+        if best is None or val["loss"] < best["loss"]:
+            best = {**val, "epoch": e + 1}
+            best_state = copy.deepcopy(model.state_dict())
+        elif e - best["epoch"] > EPOCHS_WITHOUT_IMPROVEMENT:
+            print(f"Early stoping; current epoch {e}")
+            break
+    #
+    model.load_state_dict(best_state)
+    torch.save(best_state, f"models/{name}_state.pth")
+    torch.save(model, f"models/{name}_model.pth")
+
+    ########### plots ###################
+    print(f"Plotting metrics")
+    plot_metrics(
+        metrics={
+            "Exact match": [i["exact"] for i in train_history],
+            "Male/Female": [i["male"] for i in train_history],
+            "Smiling": [i["smiling"] for i in train_history],
+        },
+        labels=[f"{i + 1}" for i in range(len(val_history))],
+        title="Training Accuracy",
+        save_path=f"results/{name}_train_acc.png"
+    )
+
+    plot_metrics(
+        metrics={
+            "Exact match": [i["exact"] for i in val_history],
+            "Male/Female": [i["male"] for i in val_history],
+            "Smiling": [i["smiling"] for i in val_history],
+        },
+        labels=[f"{i + 1}" for i in range(len(val_history))],
+        title="Validation Accuracy",
+        save_path=f"results/{name}_val_acc.png"
+    )
+    plot_metrics(
+        {
+            "Train Loss": [i["loss"] for i in train_history],
+            "Val Loss": [i["loss"] for i in val_history],
+        },
+        title="Loss Across Epochs",
+        ylabel="BCE Loss",
+        save_path=f"results/{name}_loss.png"
+    )
+    plot_umap(model, val_loader, layer="feature_extraction", save_path=f"results/{name}_umap_conv.png")
+    plot_umap(model, val_loader, layer="classification", save_path=f"results/{name}_umap_classifier.png")
+    print(f"##############################################################")
+
+    return {
+        "name": name,
+        "val_exact": best["exact"],
+        "val_loss": best["loss"],
+        "best_epoch": best["epoch"],
+        "params": sum(p.numel() for p in model.parameters()),
+        "train_seconds": time.perf_counter() - start_time,
+    }
+
+if EXPERIMENTAL_VALIDATION:
+    print(f"Running experimental architectures")
+    rows = []
+    #
+    small_train = random.sample(train, 100)
+    small_val = random.sample(val, 100)
+    small_train_dataset = CelebADataset(filenames=small_train)
+    small_val_dataset = CelebADataset(filenames=small_val)
+    small_train_loader = DataLoader(small_train_dataset, batch_size=64, shuffle=True)
+    small_val_loader = DataLoader(small_val_dataset, batch_size=64, shuffle=False)
+    #
+    for name, config in EXPERIMENTS.items():
+        result = run_experiment(name, EXPERIMENTAL_EPOCHS, train_loader=small_train_loader, val_loader=small_val_loader, model_config=config)
+        rows.append(result)
+    df = pd.DataFrame(rows).to_csv("results/comparison.csv", index=False)
+    print("Finished experimental model architecture choice")
+
 #
-best_train_metrics = None
-best_val_metrics = None
-best_train_model = None#(best train model)
-best_val_model = None #(best test model)
+# read in best model state from comparison.csv (if nothing, choose the first one)
+try:
+    comparison = pd.read_csv("results/comparison.csv")
+    winner = comparison.loc[comparison["val_loss"].idxmin(), "name"]
+    print(f"Winner: {winner}")
+except:
+    winner = "baseline"
+    print(f"No comparison file, choosing default winner architecture: {winner}")
 
-print(f"Using device: {DEVICE}, starting training loop over {EPOCHS} epochs")
-for e in range(EPOCHS):
+###############
+# full training
+if FULL_TRAINING:
+    print(f"Full training for : {EPOCHS} epochs")
+    # data
+    train_dataset = CelebADataset(filenames=train)
+    val_dataset = CelebADataset(filenames=val)
+    train_loader = DataLoader(train_dataset, batch_size=64, shuffle=True)
+    val_loader = DataLoader(val_dataset, batch_size=64, shuffle=False)
+    #
+    result = run_experiment("best", epochs=EPOCHS, train_loader=train_loader, val_loader=val_loader, model_config=EXPERIMENTS[winner])
+    print(f"Best results for {winner}: {result}")
+# choose model for testing
+if FULL_TRAINING:
+    model_path = "models/best_model.pth"
+elif EXPERIMENTAL_VALIDATION:
+    model_path = f"models/{winner}_model.pth"
+else:
+    model_path = "models/best_model.pth"
 
-    # Training
-    train_metrics = train_one_epoch(model, optimizer=optimizer, loss_fn=loss_fn, loader=train_loader)
-    train_history.append(train_metrics)
-    print(f"Epoch {e} train: {train_metrics}")
+# full testing of the best model
+print(f"Starting testing of the best model {model_path}")
+test_dataset = CelebADataset(filenames=test)
+test_loader = DataLoader(test_dataset, batch_size=64, shuffle=False)
 
-    # evaluate
-    val_metrics = evaluate(model, loss_fn=loss_fn, loader=val_loader)
-    val_history.append(val_metrics)
-    print(f"Epoch {e} validation: {val_metrics}")
-
-    # Best model selection
-    if best_val_metrics is None or val_metrics["exact"] > best_val_metrics["exact"]:
-        best_val_metrics = val_metrics
-        best_val_model = copy.deepcopy(model)
-
-plot_metrics(
-    metrics={
-        "Exact match": [i["exact"] for i in train_history],
-        "Male/Female": [i["male"] for i in train_history],
-        "Smiling": [i["smiling"] for i in train_history],
-    },
-    labels=[f"{i+1}" for i in range(EPOCHS)],
-    title="Training Accuracy",
-    save_path="plotting/train_accuracy.png"
-)
-
-plot_metrics(
-    metrics={
-        "Exact match": [i["exact"] for i in val_history],
-        "Male/Female": [i["male"] for i in val_history],
-        "Smiling": [i["smiling"] for i in val_history],
-    },
-    labels=[f"{i+1}" for i in range(EPOCHS)],
-    title="Validation Accuracy",
-    save_path="plotting/val_accuracy.png"
-)
-plot_metrics(
-    {
-        "Train Loss": [i["loss"] for i in train_history],
-        "Val Loss": [i["loss"] for i in val_history],
-    },
-    title="Loss Across Epochs",
-    ylabel="BCE Loss",
-    save_path="plotting/loss.png"
-)
-
-# plotting umap visualisations for feature extraction part
-plot_umap(best_val_model, test_loader, layer="feature_extraction", save_path="plotting/umap_conv.png")
-# plotting umap visualisations for classification part
-plot_umap(best_val_model, test_loader, layer="classification", save_path="plotting/umap_classifier.png")
-
-# saving
-torch.save(
-    best_train_model,
-    "models/train_model.pth"
-)
-torch.save(
-    best_val_model,
-    "models/val_model.pth"
-)
+print("Loading model to test...")
+model = torch.load("models/best_model.pth", map_location=DEVICE, weights_only=False)
+testing = evaluate(model, loss_fn, test_loader)
+print(f"Results from celeba test dataset: {testing}")
