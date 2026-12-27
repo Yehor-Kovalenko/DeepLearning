@@ -23,8 +23,8 @@ EXPERIMENTAL_EPOCHS = 15
 EPOCHS_WITHOUT_IMPROVEMENT = 5
 loss_fn = nn.BCEWithLogitsLoss()
 learning_rate=1e-3
-EXPERIMENTAL_VALIDATION=True # if true, goes over different architectures, if false goes over the best architecture
-FULL_TRAINING = False
+EXPERIMENTAL_VALIDATION=False # if true, goes over different architectures, if false goes over the best architecture
+FULL_TRAINING = True
 
 EXPERIMENTS = {
     "architectures": { # experiment name
@@ -66,12 +66,13 @@ def run_experiment(run_name, epochs, train_loader, val_loader, model_config):
     start_time = time.perf_counter()
 
     for e in range(epochs):
+        start_epoch = time.perf_counter()
         train = train_one_epoch(model, optimizer=optimizer, loss_fn=loss_fn, loader=train_loader)
         val = evaluate(model, loss_fn=loss_fn, loader=val_loader)
-        print(f"{run_name}: epoch {e} | {val}")
         train_history.append(train)
         val_history.append(val)
 
+        print(f"{run_name}: epoch {e} (time: {time.perf_counter() - start_epoch} s) | {val}")
         if best is None or val["loss"] < best["loss"]:
             best = {**val, "epoch": e + 1}
             best_state = copy.deepcopy(model.state_dict())
