@@ -38,7 +38,7 @@ EXPERIMENTS = {
     "adaptivePooling": {
         "1x1": {"pooling": 1 },
         "2x2": {"pooling": 2 },
-        "4x4": {"pooling": 4 }, #TODO do not forget to uprgade the classifier inputchannels
+        "4x4": {"pooling": 4 },
         "8x8": {"pooling": 8 },
     }
 }
