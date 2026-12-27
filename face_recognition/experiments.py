@@ -1,3 +1,5 @@
+import time
+
 import torch
 from torch import nn
 
@@ -55,6 +57,7 @@ def train_one_epoch(model, optimizer, loss_fn, loader):
     model.train()
     total_loss, total, exact = 0, 0, 0
     correct = torch.zeros(2, device=DEVICE)
+    start = time.time()
 
     for batch, data in enumerate(loader):
         X = data["img"].to(DEVICE)
@@ -74,7 +77,12 @@ def train_one_epoch(model, optimizer, loss_fn, loader):
         total += y.size(0)
 
         if batch % 100 == 0:
-            print(f"loss: {loss.item():>7f} [{total:>5d}/{len(loader.dataset):>5d}]")
+            elapsed = time.time() - start
+            per_batch = elapsed / (batch + 1)
+            remaining = per_batch * (len(loader) - batch - 1)
+            print(f"batch {batch + 1}/{len(loader)} | loss: {loss.item():.4f} | "
+                  f"{per_batch:.2f} s/batch | elapsed: {elapsed / 60:.1f} min | "
+                  f"left: {remaining / 60:.1f} min")
 
     return {
         "exact": exact / total,

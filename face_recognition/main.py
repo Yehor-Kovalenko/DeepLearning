@@ -10,17 +10,15 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from face_recognition.dataset import CelebADataset, celeba_dataset_split
+from face_recognition.dataset import CelebADataset, celeba_dataset_split, balance_celeba_subset
 from face_recognition.experiments import evaluate, train_one_epoch, build_model_from_config_params
 from face_recognition.model import DEVICE
 from face_recognition.plotting import plot_metrics, plot_umap, combine_plots
 
-print(f"Using device: {DEVICE}")
 ####### hyperparams and tuning
-random.seed(42)
 EPOCHS = 200
 EXPERIMENTAL_EPOCHS = 15
-EPOCHS_WITHOUT_IMPROVEMENT = 5
+EPOCHS_WITHOUT_IMPROVEMENT = 10
 loss_fn = nn.BCEWithLogitsLoss()
 learning_rate=1e-3
 EXPERIMENTAL_VALIDATION=False # if true, goes over different architectures, if false goes over the best architecture
@@ -43,10 +41,7 @@ EXPERIMENTS = {
     }
 }
 BEST_ARCHITECTURE_PATH = "results/best_config.json"
-#######
-# DATA read-in
-train, val, test = celeba_dataset_split()
-#
+
 def all_combinations(experiments):
     for combo in itertools.product(*(opts.items() for opts in experiments.values())):
         run_name = "_".join(name for name, _ in combo)   # "conv16-32_4x4"
@@ -137,67 +132,78 @@ def run_experiment(run_name, epochs, train_loader, val_loader, model_config):
         "train_seconds": time.perf_counter() - start_time,
     }
 
-if EXPERIMENTAL_VALIDATION:
-    print(f"Running experimental architectures")
-    rows = []
+if __name__ == "__main__":
+    print(f"Using device: {DEVICE}")
+    random.seed(42)
+    #######
+    # DATA read-in
+    train, val, test = celeba_dataset_split()
+    train = balance_celeba_subset(train, fraction=0.6)
+    val = balance_celeba_subset(val, fraction=0.6)
     #
-    small_train = random.sample(train, 2000)
-    small_val = random.sample(val, 400)
-    small_train_dataset = CelebADataset(filenames=small_train)
-    small_val_dataset = CelebADataset(filenames=small_val)
-    small_train_loader = DataLoader(small_train_dataset, batch_size=128, shuffle=True)
-    small_val_loader = DataLoader(small_val_dataset, batch_size=128, shuffle=False)
-    #
-    for run_name, config in all_combinations(EXPERIMENTS):
-        result = run_experiment(run_name=run_name, epochs=EXPERIMENTAL_EPOCHS, train_loader=small_train_loader, val_loader=small_val_loader, model_config=config)
-        result["config"] = config
-        rows.append(result)
-    df = pd.DataFrame(rows).to_csv("results/comparison.csv", sep=';', index=False)
 
-    # save winner to the json
-    best_row = min(rows, key=lambda r: r["val_loss"])
-    with open(BEST_ARCHITECTURE_PATH, "w") as f:
-        json.dump({
-            "run_name": best_row["run_name"],
-            "config": best_row["config"]
-        }, f, indent=2)
-    print("Finished experimental model architecture choice")
+    if EXPERIMENTAL_VALIDATION:
+        print(f"Running experimental architectures")
+        rows = []
+        #
+        small_train = random.sample(train, 2000)
+        small_val = random.sample(val, 400)
+        small_train_dataset = CelebADataset(filenames=small_train)
+        small_val_dataset = CelebADataset(filenames=small_val)
+        small_train_loader = DataLoader(small_train_dataset, batch_size=128, num_workers=4, shuffle=True, persistent_workers=True)
+        small_val_loader = DataLoader(small_val_dataset, batch_size=128, num_workers=4, shuffle=False, persistent_workers=True)
+        #
+        for run_name, config in all_combinations(EXPERIMENTS):
+            result = run_experiment(run_name=run_name, epochs=EXPERIMENTAL_EPOCHS, train_loader=small_train_loader, val_loader=small_val_loader, model_config=config)
+            result["config"] = config
+            rows.append(result)
+        df = pd.DataFrame(rows).to_csv("results/comparison.csv", sep=';', index=False)
 
-# read in best model state from comparison.csv (if nothing, choose the first one)
-try:
-    with open(BEST_ARCHITECTURE_PATH) as f:
-        winner = json.load(f)
-    print(f"Winner: {winner}")
-except:
-    winner = {"run_name": "conv32_1x1", "config": {"channels": [32], "pooling": 1}}
-    print(f"No comparison file, choosing default winner architecture: {winner}")
+        # save winner to the json
+        best_row = min(rows, key=lambda r: r["val_loss"])
+        with open(BEST_ARCHITECTURE_PATH, "w") as f:
+            json.dump({
+                "run_name": best_row["run_name"],
+                "config": best_row["config"]
+            }, f, indent=2)
+        print("Finished experimental model architecture choice")
 
-###############
-# full training
-if FULL_TRAINING:
-    print(f"Full training for : {EPOCHS} epochs")
-    # data
-    train_dataset = CelebADataset(filenames=train)
-    val_dataset = CelebADataset(filenames=val)
-    train_loader = DataLoader(train_dataset, batch_size=128, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=128, shuffle=False)
-    #
-    result = run_experiment("best", epochs=EPOCHS, train_loader=train_loader, val_loader=val_loader, model_config=winner["config"])
-    print(f"Best results for {winner["run_name"]}: {result}")
-# choose model for testing
-if FULL_TRAINING:
-    model_path = "models/best_model.pth"
-elif EXPERIMENTAL_VALIDATION:
-    model_path = f"models/{winner["run_name"]}_model.pth"
-else:
-    model_path = "models/best_model.pth"
+    # read in best model state from comparison.csv (if nothing, choose the first one)
+    try:
+        with open(BEST_ARCHITECTURE_PATH) as f:
+            winner = json.load(f)
+        print(f"Winner: {winner}")
+    except:
+        winner = {"run_name": "conv32_1x1", "config": {"channels": [32], "pooling": 1}}
+        print(f"No comparison file, choosing default winner architecture: {winner}")
 
-# full testing of the best model
-print(f"Starting testing of the best model {model_path}")
-test_dataset = CelebADataset(filenames=test)
-test_loader = DataLoader(test_dataset, batch_size=64, shuffle=False)
+    ###############
+    # full training
+    if FULL_TRAINING:
+        print(f"Full training for : {EPOCHS} epochs")
+        # data
+        train_dataset = CelebADataset(filenames=train)
+        val_dataset = CelebADataset(filenames=val)
+        train_loader = DataLoader(train_dataset, batch_size=128, num_workers=8, shuffle=True, persistent_workers=True)
+        val_loader = DataLoader(val_dataset, batch_size=128, num_workers=8, shuffle=False, persistent_workers=True)
+        #
+        result = run_experiment("best", epochs=EPOCHS, train_loader=train_loader, val_loader=val_loader, model_config=winner["config"])
+        print(f"Best results for {winner["run_name"]}: {result}")
+    # choose model for testing
+    if FULL_TRAINING:
+        model_path = "models/best_model.pth"
+    elif EXPERIMENTAL_VALIDATION:
+        model_path = f"models/{winner["run_name"]}_model.pth"
+    else:
+        model_path = "models/best_model.pth"
 
-print("Loading model to test...")
-model = torch.load(model_path, map_location=DEVICE, weights_only=False)
-testing = evaluate(model, loss_fn, test_loader)
-print(f"Results from celeba test dataset: {testing}")
+    # full testing of the best model
+    print(f"Starting testing of the best model {model_path}")
+    test_dataset = CelebADataset(filenames=test)
+    test_loader = DataLoader(test_dataset, batch_size=64, shuffle=False)
+
+    print("Loading model to test...")
+    model = torch.load(model_path, map_location=DEVICE, weights_only=False)
+    print("Testing the model on the CelebA test dataset...")
+    testing = evaluate(model, loss_fn, test_loader)
+    print(f"Results from celeba test dataset: {testing}")
