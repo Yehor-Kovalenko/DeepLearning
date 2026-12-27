@@ -18,8 +18,8 @@ from face_recognition.plotting import plot_metrics, plot_umap, combine_plots
 print(f"Using device: {DEVICE}")
 ####### hyperparams and tuning
 random.seed(42)
-EPOCHS = 50
-EXPERIMENTAL_EPOCHS = 3
+EPOCHS = 200
+EXPERIMENTAL_EPOCHS = 15
 EPOCHS_WITHOUT_IMPROVEMENT = 5
 loss_fn = nn.BCEWithLogitsLoss()
 learning_rate=1e-3
@@ -140,12 +140,12 @@ if EXPERIMENTAL_VALIDATION:
     print(f"Running experimental architectures")
     rows = []
     #
-    small_train = random.sample(train, 100)
-    small_val = random.sample(val, 100)
+    small_train = random.sample(train, 2000)
+    small_val = random.sample(val, 400)
     small_train_dataset = CelebADataset(filenames=small_train)
     small_val_dataset = CelebADataset(filenames=small_val)
-    small_train_loader = DataLoader(small_train_dataset, batch_size=64, shuffle=True)
-    small_val_loader = DataLoader(small_val_dataset, batch_size=64, shuffle=False)
+    small_train_loader = DataLoader(small_train_dataset, batch_size=128, shuffle=True)
+    small_val_loader = DataLoader(small_val_dataset, batch_size=128, shuffle=False)
     #
     for run_name, config in all_combinations(EXPERIMENTS):
         result = run_experiment(run_name=run_name, epochs=EXPERIMENTAL_EPOCHS, train_loader=small_train_loader, val_loader=small_val_loader, model_config=config)
@@ -178,8 +178,8 @@ if FULL_TRAINING:
     # data
     train_dataset = CelebADataset(filenames=train)
     val_dataset = CelebADataset(filenames=val)
-    train_loader = DataLoader(train_dataset, batch_size=64, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=64, shuffle=False)
+    train_loader = DataLoader(train_dataset, batch_size=128, shuffle=True)
+    val_loader = DataLoader(val_dataset, batch_size=128, shuffle=False)
     #
     result = run_experiment("best", epochs=EPOCHS, train_loader=train_loader, val_loader=val_loader, model_config=winner["config"])
     print(f"Best results for {winner["run_name"]}: {result}")

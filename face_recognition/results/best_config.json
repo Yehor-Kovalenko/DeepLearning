@@ -1,5 +1,5 @@
 {
-  "run_name": "conv16-32-64-128_1x1",
+  "run_name": "conv16-32-64-128_8x8",
   "config": {
     "channels": [
       16,
@@ -7,6 +7,6 @@
       64,
       128
     ],
-    "pooling": 1
+    "pooling": 8
   }
 }
