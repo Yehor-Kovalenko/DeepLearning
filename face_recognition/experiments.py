@@ -4,7 +4,7 @@ from torch import nn
 from face_recognition.model import DEVICE, CustomCNN
 
 
-def build_model_from_config_params(img_size=[178, 218], channels=[32]):
+def build_model_from_config_params(img_size=[178, 218], channels=[32], pooling=1):
     in_ch = 3
     layers = []
     for out_ch in channels:
@@ -15,11 +15,13 @@ def build_model_from_config_params(img_size=[178, 218], channels=[32]):
             nn.MaxPool2d(2),
         ]
         in_ch = out_ch
-    layers.append(nn.AdaptiveAvgPool2d((4, 4)))
+    layers.append(nn.AdaptiveAvgPool2d((pooling, pooling)))
 
     classifier = nn.Sequential(
-        nn.Linear(in_ch * 4 * 4, 64), nn.ReLU(),
-        nn.Linear(64, 16), nn.ReLU(),
+        nn.Linear(in_ch * pooling * pooling, 128), nn.ReLU(),
+        nn.Linear(128, 64), nn.ReLU(),
+        nn.Linear(64, 32), nn.ReLU(),
+        nn.Linear(32, 16), nn.ReLU(),
         nn.Linear(16, 2),
     )
     return CustomCNN(3 * img_size[0] * img_size[1], nn.Sequential(*layers), classifier).to(DEVICE)

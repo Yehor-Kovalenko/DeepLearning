@@ -1,4 +1,7 @@
 import copy
+import itertools
+import json
+import os
 import random
 import time
 
@@ -10,31 +13,49 @@ from torch.utils.data import DataLoader
 from face_recognition.dataset import CelebADataset, celeba_dataset_split
 from face_recognition.experiments import evaluate, train_one_epoch, build_model_from_config_params
 from face_recognition.model import DEVICE
-from face_recognition.plotting import plot_metrics, plot_umap
+from face_recognition.plotting import plot_metrics, plot_umap, combine_plots
 
 print(f"Using device: {DEVICE}")
 ####### hyperparams and tuning
 random.seed(42)
 EPOCHS = 50
-EXPERIMENTAL_EPOCHS = 10
+EXPERIMENTAL_EPOCHS = 3
 EPOCHS_WITHOUT_IMPROVEMENT = 5
 loss_fn = nn.BCEWithLogitsLoss()
 learning_rate=1e-3
 EXPERIMENTAL_VALIDATION=True # if true, goes over different architectures, if false goes over the best architecture
-FULL_TRAINING = True
+FULL_TRAINING = False
 
 EXPERIMENTS = {
-    "baseline": {"channels": [32]},
-    "two_conv": {"channels": [32, 64]},
-    "three_conv": {"channels": [32, 64, 128]},
+    "architectures": { # experiment name
+        "conv16": {"channels": [16]}, # name, config
+        "conv32": {"channels": [32]},
+        "conv16-32": {"channels": [16, 32]},
+        "conv32-64": {"channels": [32, 64]},
+        "conv32-64-128": {"channels": [32, 64, 128]},
+        "conv16-32-64-128": {"channels": [16, 32, 64, 128]}
+    },
+    "adaptivePooling": {
+        "1x1": {"pooling": 1 },
+        "2x2": {"pooling": 2 },
+        "4x4": {"pooling": 4 }, #TODO do not forget to uprgade the classifier inputchannels
+        "8x8": {"pooling": 8 },
+    }
 }
+BEST_ARCHITECTURE_PATH = "results/best_config.json"
 #######
 # DATA read-in
 train, val, test = celeba_dataset_split()
 #
-
+def all_combinations(experiments):
+    for combo in itertools.product(*(opts.items() for opts in experiments.values())):
+        run_name = "_".join(name for name, _ in combo)   # "conv16-32_4x4"
+        config = {}
+        for _, params in combo:
+            config.update(params)                        # {"channels": [16, 32], "pooling": 4}
+        yield run_name, config
 #
-def run_experiment(name, epochs, train_loader, val_loader, model_config):
+def run_experiment(run_name, epochs, train_loader, val_loader, model_config):
     print(f"##############################################################")
     model = build_model_from_config_params(**model_config)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
@@ -47,7 +68,7 @@ def run_experiment(name, epochs, train_loader, val_loader, model_config):
     for e in range(epochs):
         train = train_one_epoch(model, optimizer=optimizer, loss_fn=loss_fn, loader=train_loader)
         val = evaluate(model, loss_fn=loss_fn, loader=val_loader)
-        print(f"{name}: epoch {e} | {val}")
+        print(f"{run_name}: epoch {e} | {val}")
         train_history.append(train)
         val_history.append(val)
 
@@ -59,8 +80,8 @@ def run_experiment(name, epochs, train_loader, val_loader, model_config):
             break
     #
     model.load_state_dict(best_state)
-    torch.save(best_state, f"models/{name}_state.pth")
-    torch.save(model, f"models/{name}_model.pth")
+    torch.save(best_state, f"models/{run_name}_state.pth")
+    torch.save(model, f"models/{run_name}_model.pth")
 
     ########### plots ###################
     print(f"Plotting metrics")
@@ -72,7 +93,7 @@ def run_experiment(name, epochs, train_loader, val_loader, model_config):
         },
         labels=[f"{i + 1}" for i in range(len(val_history))],
         title="Training Accuracy",
-        save_path=f"results/{name}_train_acc.png"
+        save_path=f"results/{run_name}_train_acc.png"
     )
 
     plot_metrics(
@@ -83,7 +104,7 @@ def run_experiment(name, epochs, train_loader, val_loader, model_config):
         },
         labels=[f"{i + 1}" for i in range(len(val_history))],
         title="Validation Accuracy",
-        save_path=f"results/{name}_val_acc.png"
+        save_path=f"results/{run_name}_val_acc.png"
     )
     plot_metrics(
         {
@@ -92,14 +113,22 @@ def run_experiment(name, epochs, train_loader, val_loader, model_config):
         },
         title="Loss Across Epochs",
         ylabel="BCE Loss",
-        save_path=f"results/{name}_loss.png"
+        save_path=f"results/{run_name}_loss.png"
     )
-    plot_umap(model, val_loader, layer="feature_extraction", save_path=f"results/{name}_umap_conv.png")
-    plot_umap(model, val_loader, layer="classification", save_path=f"results/{name}_umap_classifier.png")
+    plot_umap(model, val_loader, layer="feature_extraction", save_path=f"results/{run_name}_umap_conv.png")
+    plot_umap(model, val_loader, layer="classification", save_path=f"results/{run_name}_umap_classifier.png")
+    #combine plots into one
+    parts = [
+        f"results/{run_name}_{suffix}.png"
+        for suffix in ["train_acc", "val_acc", "loss", "umap_conv", "umap_classifier"]
+    ]
+    combine_plots(parts, f"results/{run_name}_summary.png")
+    for path in parts:
+        os.remove(path)
     print(f"##############################################################")
 
     return {
-        "name": name,
+        "run_name": run_name,
         "val_exact": best["exact"],
         "val_loss": best["loss"],
         "best_epoch": best["epoch"],
@@ -118,20 +147,28 @@ if EXPERIMENTAL_VALIDATION:
     small_train_loader = DataLoader(small_train_dataset, batch_size=64, shuffle=True)
     small_val_loader = DataLoader(small_val_dataset, batch_size=64, shuffle=False)
     #
-    for name, config in EXPERIMENTS.items():
-        result = run_experiment(name, EXPERIMENTAL_EPOCHS, train_loader=small_train_loader, val_loader=small_val_loader, model_config=config)
+    for run_name, config in all_combinations(EXPERIMENTS):
+        result = run_experiment(run_name=run_name, epochs=EXPERIMENTAL_EPOCHS, train_loader=small_train_loader, val_loader=small_val_loader, model_config=config)
+        result["config"] = config
         rows.append(result)
-    df = pd.DataFrame(rows).to_csv("results/comparison.csv", index=False)
+    df = pd.DataFrame(rows).to_csv("results/comparison.csv", sep=';', index=False)
+
+    # save winner to the json
+    best_row = min(rows, key=lambda r: r["val_loss"])
+    with open(BEST_ARCHITECTURE_PATH, "w") as f:
+        json.dump({
+            "run_name": best_row["run_name"],
+            "config": best_row["config"]
+        }, f, indent=2)
     print("Finished experimental model architecture choice")
 
-#
 # read in best model state from comparison.csv (if nothing, choose the first one)
 try:
-    comparison = pd.read_csv("results/comparison.csv")
-    winner = comparison.loc[comparison["val_loss"].idxmin(), "name"]
+    with open(BEST_ARCHITECTURE_PATH) as f:
+        winner = json.load(f)
     print(f"Winner: {winner}")
 except:
-    winner = "baseline"
+    winner = {"run_name": "conv32_1x1", "config": {"channels": [32], "pooling": 1}}
     print(f"No comparison file, choosing default winner architecture: {winner}")
 
 ###############
@@ -144,13 +181,13 @@ if FULL_TRAINING:
     train_loader = DataLoader(train_dataset, batch_size=64, shuffle=True)
     val_loader = DataLoader(val_dataset, batch_size=64, shuffle=False)
     #
-    result = run_experiment("best", epochs=EPOCHS, train_loader=train_loader, val_loader=val_loader, model_config=EXPERIMENTS[winner])
-    print(f"Best results for {winner}: {result}")
+    result = run_experiment("best", epochs=EPOCHS, train_loader=train_loader, val_loader=val_loader, model_config=winner["config"])
+    print(f"Best results for {winner["run_name"]}: {result}")
 # choose model for testing
 if FULL_TRAINING:
     model_path = "models/best_model.pth"
 elif EXPERIMENTAL_VALIDATION:
-    model_path = f"models/{winner}_model.pth"
+    model_path = f"models/{winner["run_name"]}_model.pth"
 else:
     model_path = "models/best_model.pth"
 
@@ -160,6 +197,6 @@ test_dataset = CelebADataset(filenames=test)
 test_loader = DataLoader(test_dataset, batch_size=64, shuffle=False)
 
 print("Loading model to test...")
-model = torch.load("models/best_model.pth", map_location=DEVICE, weights_only=False)
+model = torch.load(model_path, map_location=DEVICE, weights_only=False)
 testing = evaluate(model, loss_fn, test_loader)
 print(f"Results from celeba test dataset: {testing}")

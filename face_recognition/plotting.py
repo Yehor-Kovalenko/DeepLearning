@@ -1,7 +1,9 @@
+import math
 
 import matplotlib.pyplot as plt
 import numpy as np
 import umap
+from PIL import Image
 
 from face_recognition.experiments import extract_representations_for_layer
 
@@ -93,3 +95,14 @@ def plot_umap(model, loader, layer="feature_extraction", save_path="plotting/uma
     fig.tight_layout()
     fig.savefig(save_path, dpi=150)
     plt.close(fig)
+
+def combine_plots(paths, save_path, cols=3):
+    images = [Image.open(p).convert("RGB") for p in paths]
+    cell_w = max(img.width for img in images)
+    cell_h = max(img.height for img in images)
+    n_rows = math.ceil(len(images) / cols)
+
+    canvas = Image.new("RGB", (cols * cell_w, n_rows * cell_h), "white")
+    for i, img in enumerate(images):
+        canvas.paste(img, ((i % cols) * cell_w, (i // cols) * cell_h))
+    canvas.save(save_path)
