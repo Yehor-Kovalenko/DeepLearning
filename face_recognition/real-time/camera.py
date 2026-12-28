@@ -84,7 +84,7 @@ if __name__ == '__main__':
     #model
     print("Loading model...")
     model = torch.load(
-        "../models/test_model.pth",
+        "../models/best_model.pth",
         map_location=DEVICE,
         weights_only=False
     )

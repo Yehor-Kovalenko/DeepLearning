@@ -16,9 +16,9 @@ from face_recognition.model import DEVICE
 from face_recognition.plotting import plot_metrics, plot_umap, combine_plots
 
 ####### hyperparams and tuning
-EPOCHS = 200
+EPOCHS = 100
 EXPERIMENTAL_EPOCHS = 15
-EPOCHS_WITHOUT_IMPROVEMENT = 10
+EPOCHS_WITHOUT_IMPROVEMENT = 15
 loss_fn = nn.BCEWithLogitsLoss()
 learning_rate=1e-3
 EXPERIMENTAL_VALIDATION=False # if true, goes over different architectures, if false goes over the best architecture
