@@ -188,12 +188,12 @@ if __name__ == "__main__":
         val_loader = DataLoader(val_dataset, batch_size=128, num_workers=8, shuffle=False, persistent_workers=True)
         #
         result = run_experiment("best", epochs=EPOCHS, train_loader=train_loader, val_loader=val_loader, model_config=winner["config"])
-        print(f"Best results for {winner["run_name"]}: {result}")
+        print(f"Best results for {winner['run_name']}: {result}")
     # choose model for testing
     if FULL_TRAINING:
         model_path = "models/best_model.pth"
     elif EXPERIMENTAL_VALIDATION:
-        model_path = f"models/{winner["run_name"]}_model.pth"
+        model_path = f"models/{winner['run_name']}_model.pth"
     else:
         model_path = "models/best_model.pth"
 

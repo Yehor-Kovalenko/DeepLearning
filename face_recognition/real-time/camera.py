@@ -38,7 +38,7 @@ def get_labels(frame):
 
     predictions = predictions[0].cpu().tolist()
 
-    return f"Sex: {"Male" if predictions[0] == 1 else "Female"}; Smiling: {"yes" if predictions[1] == 1 else "no"}"
+    return f"Sex: {'Male' if predictions[0] == 1 else 'Female'}; Smiling: {'yes' if predictions[1] == 1 else 'no'}"
 
 def draw(frame, boxes):
     for x, y, w, h in boxes:
