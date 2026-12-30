@@ -40,8 +40,9 @@ def extract_celeba_attributes(input_file="./celeba/Anno/list_attr_celeba.txt", o
     return results
 
 
-data = extract_celeba_attributes()
-for item in data[:5]:
-    print(item)
+if __name__ == "__main__":
+    data = extract_celeba_attributes()
+    for item in data[:5]:
+        print(item)
 
 
