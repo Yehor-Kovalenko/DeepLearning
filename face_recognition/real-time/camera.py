@@ -42,8 +42,9 @@ def crop_face(frame, box):
 
 
 def detect(frame, detector):
+    max_side = min(frame.shape[:2])  # largest square window that fits in the frame
     detections = detector.detect_multi_scale(img=frame, scale_factor=1.2, step_ratio=1,
-                                             min_size=(100, 100), max_size=(200, 200))
+                                             min_size=(100, 100), max_size=(max_side, max_side))
     boxes = []
     for detection in detections:
         x = detection['c']
@@ -53,7 +54,7 @@ def detect(frame, detector):
         boxes.append((x, y, w, h))
     return boxes
 
-def get_labels(frame):
+def get_labels(model, frame):
     img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     img = transform(img)
     img = img.unsqueeze(0).to(DEVICE)
@@ -67,10 +68,7 @@ def get_labels(frame):
 
     return f"Sex: {'Male' if predictions[0] == 1 else 'Female'}; Smiling: {'yes' if predictions[1] == 1 else 'no'}"
 
-def draw(frame, boxes):
-    # Classify every face before drawing, so no boxes or labels end up in the model input
-    texts = [get_labels(crop_face(frame, box)) for box in boxes]
-
+def draw(frame, boxes, texts):
     for (x, y, w, h), text in zip(boxes, texts):
         frame = cv2.rectangle(frame, (x, y), (x + w, y + h), color=(255, 0, 0), thickness=2)
         font = cv2.FONT_HERSHEY_TRIPLEX
@@ -124,15 +122,22 @@ if __name__ == '__main__':
     cap = cv2.VideoCapture(0)
     skip = 5
     i = 0
-    boxes = []
-    while (True):
-        ret, frame = cap.read()
-        if i % skip == 0:
-            boxes = detect(frame, detector)
-        draw(frame, boxes)
-        cv2.imshow('Test', frame)
-        if cv2.waitKey(1) & 0xFF == ord('q'):
-            break
-        i += 1
-    # cap.release()
-    # cv2.destroyAllWindows()
+    boxes, texts = [], []
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                print("Cannot read a frame from the camera, stopping")
+                break
+            if i % skip == 0:
+                # Classify only fresh detections, on the frame they come from and before drawing
+                boxes = detect(frame, detector)
+                texts = [get_labels(model, crop_face(frame, box)) for box in boxes]
+            draw(frame, boxes, texts)
+            cv2.imshow('Test', frame)
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
+            i += 1
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
