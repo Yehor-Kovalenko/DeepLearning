@@ -9,9 +9,36 @@ from torchvision import transforms
 
 transform = transforms.Compose([
     transforms.ToPILImage(),
-    transforms.Resize((178, 218)),
+    transforms.Resize((218, 178)),  # (height, width), same as the CelebA training images
     transforms.ToTensor(),
 ])
+
+
+# Crop that imitates aligned CelebA images (178x218): eyes at mid-height, about 39 px apart.
+# The detector box is tight around the face, so the crop is wider and centered on the eyes.
+CROP_SCALE = 2.6  # crop width relative to the detected box width
+CROP_CENTER_Y = 0.2  # height of the eyes inside the detected box
+CROP_ASPECT = 218 / 178
+
+
+def crop_face(frame, box):
+    x, y, w, h = box
+    crop_w = round(w * CROP_SCALE)
+    crop_h = round(crop_w * CROP_ASPECT)
+    left = x + w // 2 - crop_w // 2
+    top = y + round(h * CROP_CENTER_Y) - crop_h // 2
+    right, bottom = left + crop_w, top + crop_h
+
+    frame_h, frame_w = frame.shape[:2]
+    face = frame[max(0, top):min(frame_h, bottom), max(0, left):min(frame_w, right)]
+
+    # Repeat the edge pixels where the crop leaves the frame, so the face stays centered
+    return cv2.copyMakeBorder(
+        face,
+        max(0, -top), max(0, bottom - frame_h),
+        max(0, -left), max(0, right - frame_w),
+        cv2.BORDER_REPLICATE,
+    )
 
 
 def detect(frame, detector):
@@ -41,12 +68,11 @@ def get_labels(frame):
     return f"Sex: {'Male' if predictions[0] == 1 else 'Female'}; Smiling: {'yes' if predictions[1] == 1 else 'no'}"
 
 def draw(frame, boxes):
-    for x, y, w, h in boxes:
-        frame = cv2.rectangle(frame, (x, y), (x + w, y + h), color=(255, 0, 0), thickness=2)
-        #
-        face = frame[y:y + h + 200, x:x + w + 200]
+    # Classify every face before drawing, so no boxes or labels end up in the model input
+    texts = [get_labels(crop_face(frame, box)) for box in boxes]
 
-        text = get_labels(face)
+    for (x, y, w, h), text in zip(boxes, texts):
+        frame = cv2.rectangle(frame, (x, y), (x + w, y + h), color=(255, 0, 0), thickness=2)
         font = cv2.FONT_HERSHEY_TRIPLEX
         scale = 0.6
         thickness = 2
