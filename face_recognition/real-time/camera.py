@@ -1,11 +1,18 @@
+import sys
+from pathlib import Path
+
 import cv2
 import torch
 
 from skimage.data import lbp_frontal_face_cascade_filename
 from skimage.feature import Cascade
 
-from face_recognition.model import DEVICE
 from torchvision import transforms
+
+BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR.parents[1]))  # repo root, so the script runs from any directory
+
+from face_recognition.model import DEVICE
 
 transform = transforms.Compose([
     transforms.ToPILImage(),
@@ -108,7 +115,7 @@ if __name__ == '__main__':
     #model
     print("Loading model...")
     model = torch.load(
-        "../models/best_model.pth",
+        BASE_DIR.parent / "models/best_model.pth",
         map_location=DEVICE,
         weights_only=False
     )
@@ -116,7 +123,7 @@ if __name__ == '__main__':
 
     #
     # file = lbp_frontal_face_cascade_filename()
-    file = "./face.xml"
+    file = str(BASE_DIR / "face.xml")
     detector = Cascade(file)
 
     cap = cv2.VideoCapture(0)

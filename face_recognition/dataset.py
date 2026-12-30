@@ -9,10 +9,12 @@ from PIL import Image
 from torch.utils.data import Dataset
 import pandas as pd
 
+CELEBA_DIR = Path(__file__).resolve().parent / "celeba"
+
 class CelebADataset(Dataset):
     def __init__(self,
-                 img_dir="./celeba/img/img_align_celeba_png",
-                 csv_annotation="./celeba/celeba_parsed_annotations.csv",
+                 img_dir=CELEBA_DIR / "img/img_align_celeba_png",
+                 csv_annotation=CELEBA_DIR / "celeba_parsed_annotations.csv",
                  filenames=None, # if is not null should bne a list. Dataset would be created only with specified files
                  transform=None
     ):
@@ -69,7 +71,7 @@ class CelebADataset(Dataset):
         }
 
 
-def celeba_dataset_split(partitioning_file="./celeba/Eval/list_eval_partition.txt"):
+def celeba_dataset_split(partitioning_file=CELEBA_DIR / "Eval/list_eval_partition.txt"):
     partitions = pd.read_csv(
         partitioning_file,
         sep=r"\s+",
@@ -82,7 +84,7 @@ def celeba_dataset_split(partitioning_file="./celeba/Eval/list_eval_partition.tx
 
     return train_images, val_images, test_images
 
-def balance_celeba_subset(filenames, fraction=0.5, csv_annotation="./celeba/celeba_parsed_annotations.csv", seed=42):
+def balance_celeba_subset(filenames, fraction=0.5, csv_annotation=CELEBA_DIR / "celeba_parsed_annotations.csv", seed=42):
     df = pd.read_csv(csv_annotation)
     df = df[df["image"].isin(set(filenames))]
 
@@ -179,7 +181,7 @@ def plot_celeba_distributions(df, combo_counts, dataset_name):
 
 # ############################################################################################################
 if __name__ == "__main__":
-    partition_path=Path("./celeba/Eval/list_eval_partition.txt")
+    partition_path = CELEBA_DIR / "Eval/list_eval_partition.txt"
     updated_lines = []
     with partition_path.open("r", encoding="utf-8") as f:
         for line in f:
@@ -190,7 +192,10 @@ if __name__ == "__main__":
             png_name = str(Path(image_name).with_suffix(".png"))
             updated_lines.append(f"{png_name} {split_id}\n")
 
-    partition_path.write_text("".join(updated_lines), encoding="utf-8")
+    # Write to a temporary file first, so an interrupted run cannot truncate the original
+    tmp_path = partition_path.with_suffix(".tmp")
+    tmp_path.write_text("".join(updated_lines), encoding="utf-8")
+    os.replace(tmp_path, partition_path)
     print("Splitting original CelebA into parts")
     train, val, test = celeba_dataset_split()
     train = balance_celeba_subset(train)

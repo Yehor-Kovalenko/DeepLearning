@@ -4,6 +4,7 @@ import json
 import os
 import random
 import time
+from pathlib import Path
 
 import pandas as pd
 import torch
@@ -40,7 +41,10 @@ EXPERIMENTS = {
         "8x8": {"pooling": 8 },
     }
 }
-BEST_ARCHITECTURE_PATH = "results/best_config.json"
+BASE_DIR = Path(__file__).resolve().parent
+MODELS_DIR = BASE_DIR / "models"
+RESULTS_DIR = BASE_DIR / "results"
+BEST_ARCHITECTURE_PATH = RESULTS_DIR / "best_config.json"
 
 def all_combinations(experiments):
     for combo in itertools.product(*(opts.items() for opts in experiments.values())):
@@ -76,8 +80,8 @@ def run_experiment(run_name, epochs, train_loader, val_loader, model_config):
             break
     #
     model.load_state_dict(best_state)
-    torch.save(best_state, f"models/{run_name}_state.pth")
-    torch.save(model, f"models/{run_name}_model.pth")
+    torch.save(best_state, f"{MODELS_DIR}/{run_name}_state.pth")
+    torch.save(model, f"{MODELS_DIR}/{run_name}_model.pth")
 
     ########### plots ###################
     print(f"Plotting metrics")
@@ -89,7 +93,7 @@ def run_experiment(run_name, epochs, train_loader, val_loader, model_config):
         },
         labels=[f"{i + 1}" for i in range(len(val_history))],
         title="Training Accuracy",
-        save_path=f"results/{run_name}_train_acc.png"
+        save_path=f"{RESULTS_DIR}/{run_name}_train_acc.png"
     )
 
     plot_metrics(
@@ -100,7 +104,7 @@ def run_experiment(run_name, epochs, train_loader, val_loader, model_config):
         },
         labels=[f"{i + 1}" for i in range(len(val_history))],
         title="Validation Accuracy",
-        save_path=f"results/{run_name}_val_acc.png"
+        save_path=f"{RESULTS_DIR}/{run_name}_val_acc.png"
     )
     plot_metrics(
         {
@@ -109,16 +113,16 @@ def run_experiment(run_name, epochs, train_loader, val_loader, model_config):
         },
         title="Loss Across Epochs",
         ylabel="BCE Loss",
-        save_path=f"results/{run_name}_loss.png"
+        save_path=f"{RESULTS_DIR}/{run_name}_loss.png"
     )
-    plot_umap(model, val_loader, layer="feature_extraction", save_path=f"results/{run_name}_umap_conv.png")
-    plot_umap(model, val_loader, layer="classification", save_path=f"results/{run_name}_umap_classifier.png")
+    plot_umap(model, val_loader, layer="feature_extraction", save_path=f"{RESULTS_DIR}/{run_name}_umap_conv.png")
+    plot_umap(model, val_loader, layer="classification", save_path=f"{RESULTS_DIR}/{run_name}_umap_classifier.png")
     #combine plots into one
     parts = [
-        f"results/{run_name}_{suffix}.png"
+        f"{RESULTS_DIR}/{run_name}_{suffix}.png"
         for suffix in ["train_acc", "val_acc", "loss", "umap_conv", "umap_classifier"]
     ]
-    combine_plots(parts, f"results/{run_name}_summary.png")
+    combine_plots(parts, f"{RESULTS_DIR}/{run_name}_summary.png")
     for path in parts:
         os.remove(path)
     print(f"##############################################################")
@@ -157,7 +161,7 @@ if __name__ == "__main__":
             result = run_experiment(run_name=run_name, epochs=EXPERIMENTAL_EPOCHS, train_loader=small_train_loader, val_loader=small_val_loader, model_config=config)
             result["config"] = config
             rows.append(result)
-        df = pd.DataFrame(rows).to_csv("results/comparison.csv", sep=';', index=False)
+        df = pd.DataFrame(rows).to_csv(RESULTS_DIR / "comparison.csv", sep=';', index=False)
 
         # save winner to the json
         best_row = min(rows, key=lambda r: r["val_loss"])
@@ -191,11 +195,11 @@ if __name__ == "__main__":
         print(f"Best results for {winner['run_name']}: {result}")
     # choose model for testing
     if FULL_TRAINING:
-        model_path = "models/best_model.pth"
+        model_path = MODELS_DIR / "best_model.pth"
     elif EXPERIMENTAL_VALIDATION:
-        model_path = f"models/{winner['run_name']}_model.pth"
+        model_path = f"{MODELS_DIR}/{winner['run_name']}_model.pth"
     else:
-        model_path = "models/best_model.pth"
+        model_path = MODELS_DIR / "best_model.pth"
 
     # full testing of the best model
     print(f"Starting testing of the best model {model_path}")

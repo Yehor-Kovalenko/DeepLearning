@@ -1,6 +1,9 @@
 import csv
+from pathlib import Path
 
-def extract_celeba_attributes(input_file="./celeba/Anno/list_attr_celeba.txt", output_file="./celeba/celeba_parsed_annotations.csv"):
+CELEBA_DIR = Path(__file__).resolve().parent / "celeba"
+
+def extract_celeba_attributes(input_file=CELEBA_DIR / "Anno/list_attr_celeba.txt", output_file=CELEBA_DIR / "celeba_parsed_annotations.csv"):
     with open(input_file, "r", encoding="utf-8") as file:
         total_files = int(file.readline())
         attributes = file.readline().split()
